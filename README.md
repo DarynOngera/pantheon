@@ -1,6 +1,6 @@
 # PEOS — Personal Engineering Operating System
 
-This project transforms my personal ThinkPad development machine into a **Personal Engineering Operating System (PEOS)**.
+This project transforms my personal development machine into a **Personal Engineering Operating System (PEOS)**.
 
 It is not a chatbot and it is not just a [Jiyi](https://github.com/DarynOngera/jiyi) proof-of-concept. PEOS is a continuously improving engineering environment that accumulates knowledge, remembers work, assists with decision-making, and reduces context switching.
 
