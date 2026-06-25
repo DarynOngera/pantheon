@@ -1,0 +1,82 @@
+services:
+
+  # ── 1. Postgres with pgvector ───────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER:     ${JIYI_DB_USER:-jiyi}
+      POSTGRES_PASSWORD: ${JIYI_DB_PASSWORD}
+      POSTGRES_DB:       jiyi_dev
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${JIYI_DB_USER:-jiyi}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - peos-net
+    restart: unless-stopped
+
+  # ── 2. Embedding adapter ────────────────────────────────────────────────────
+  # Jiyi sends:   POST /embed  {"text": "..."}
+  # Ollama wants: POST /api/embeddings  {"model": "...", "prompt": "..."}
+  # This container bridges the gap. No external deps — stdlib Python only.
+  embed-adapter:
+    build:
+      context: ./embed-adapter
+    environment:
+      OLLAMA_BASE_URL:    http://host.docker.internal:11434
+      OLLAMA_EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      OLLAMA_EMBED_PORT:  "11435"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "11435:11435"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:11435/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    networks:
+      - peos-net
+    restart: unless-stopped
+
+  # ── 4. Jiyi (Elixir memory service) ────────────────────────────────────────
+  # Source is cloned into ./jiyi-src/ by setup.sh.
+  # Entrypoint runs ecto.create + ecto.migrate before starting.
+  jiyi:
+    build:
+      context: .
+      dockerfile: jiyi.Dockerfile
+    environment:
+      MIX_ENV:                         dev
+      JIYI_DB_USER:                    ${JIYI_DB_USER:-jiyi}
+      JIYI_DB_PASSWORD:                ${JIYI_DB_PASSWORD}
+      JIYI_DB_HOST:                    postgres
+      JIYI_DB_NAME:                    jiyi_dev
+      JIYI_HTTP_PORT:                  "4000"
+      JIYI_API_TOKEN:                  ${JIYI_API_TOKEN}
+      JIYI_EMBEDDING_SERVER_ENABLED:   "false"
+      JIYI_EMBEDDING_ENDPOINT:         http://embed-adapter:11435/embed
+      JIYI_MCP_TRANSPORT:              streamable_http
+      JIYI_MCP_HTTP_PORT:              "4001"
+    ports:
+      - "4000:4000"          # Jiyi HTTP API (Pantheon calls this)
+      - "4001:4001"          # Jiyi MCP (Phase 3)
+    depends_on:
+      postgres:
+        condition: service_healthy
+      embed-adapter:
+        condition: service_healthy
+    networks:
+      - peos-net
+    restart: unless-stopped
+
+networks:
+  peos-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
